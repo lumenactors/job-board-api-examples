@@ -1,0 +1,481 @@
+{
+  "name": "Keep a remote job board in Google Sheets in sync: new jobs in, closed jobs marked",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 4 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "parameters": {},
+      "name": "Fill the sheet once",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"sheetUrl\": \"https://docs.google.com/spreadsheets/d/PASTE_YOUR_SHEET_ID/edit\",\n  \"sheetTab\": \"Jobs\",\n  \"search\": {\n    \"keywords\": [\n      \"designer\",\n      \"product manager\"\n    ],\n    \"workFrom\": [\n      \"Germany\"\n    ],\n    \"maxResults\": 100\n  },\n  \"memoryName\": \"n8n-remote-job-board\",\n  \"maxCostUsd\": 1\n}",
+        "options": {}
+      },
+      "name": "Your search and sheet",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        200
+      ],
+      "id": "00000000-0000-4000-8000-000000000003"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "first-fill",
+              "leftValue": "={{ $('Fill the sheet once').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "First fill or daily run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        200
+      ],
+      "id": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/lumen-actors~remote-jobs/run-sync-get-dataset-items?maxTotalChargeUsd={{ $('Your search and sheet').first().json.maxCostUsd }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 300000
+        },
+        "jsonBody": "={{ JSON.stringify($('Your search and sheet').first().json.search) }}"
+      },
+      "name": "Get all open jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        60
+      ],
+      "id": "00000000-0000-4000-8000-000000000005",
+      "alwaysOutputData": true,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/lumen-actors~remote-jobs/run-sync-get-dataset-items?maxTotalChargeUsd={{ $('Your search and sheet').first().json.maxCostUsd }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 300000
+        },
+        "jsonBody": "={{ JSON.stringify({ ...$('Your search and sheet').first().json.search, onlyNewJobs: true, firstRun: 'nothing', reportClosed: true, stateStoreName: $('Your search and sheet').first().json.memoryName }) }}"
+      },
+      "name": "Remember what is open (free)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        60
+      ],
+      "id": "00000000-0000-4000-8000-000000000006",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "jsCode": "// The baseline run returns no rows; go on with the jobs of the first search.\nreturn $('Get all open jobs').all();"
+      },
+      "name": "Back to the jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        60
+      ],
+      "id": "00000000-0000-4000-8000-000000000007"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/lumen-actors~remote-jobs/run-sync-get-dataset-items?maxTotalChargeUsd={{ $('Your search and sheet').first().json.maxCostUsd }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 300000
+        },
+        "jsonBody": "={{ JSON.stringify({ ...$('Your search and sheet').first().json.search, onlyNewJobs: true, firstRun: 'nothing', reportClosed: true, stateStoreName: $('Your search and sheet').first().json.memoryName }) }}"
+      },
+      "name": "Get new and closed jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        340
+      ],
+      "id": "00000000-0000-4000-8000-000000000008",
+      "alwaysOutputData": true,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per job. \"key\" stays the same for a job, so a second run updates the row and never adds it twice.\nconst money = (j) => j.salary_max ? `${j.salary_currency || ''} ${[j.salary_min, j.salary_max].filter(Boolean).map((n) => n.toLocaleString('en-US')).join(' - ')} / ${j.salary_interval || ''}`.trim() : '';\nconst today = $now.toISODate();\nreturn $input.all()\n  .map((i) => i.json)\n  .filter((j) => j.job_id && j.url)\n  .map((j) => {\n    const key = [j.ats, j.board, j.job_id].join(':');\n    if (j.change === 'closed') return { json: { key, status: 'closed', closed_on: j.closed_seen || today } };\n    return { json: {\n      key, status: 'open', title: j.title, company: j.company, location: j.location || '',\n      work_from: j.work_from || '', countries: (j.countries || []).join(', '), salary: money(j),\n      posted_on: (j.posted_at || '').slice(0, 10), url: j.url, closed_on: '',\n    } };\n  });"
+      },
+      "name": "Make sheet rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        200
+      ],
+      "id": "00000000-0000-4000-8000-000000000009"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "is-open",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "open",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "New or closed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1700,
+        200
+      ],
+      "id": "00000000-0000-4000-8000-000000000010"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $('Your search and sheet').first().json.sheetUrl }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Your search and sheet').first().json.sheetTab }}"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "key"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Add new jobs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1940,
+        100
+      ],
+      "id": "00000000-0000-4000-8000-000000000011",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $('Your search and sheet').first().json.sheetUrl }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Your search and sheet').first().json.sheetTab }}"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "key"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Mark closed jobs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1940,
+        300
+      ],
+      "id": "00000000-0000-4000-8000-000000000012",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "content": "## A remote job board in Google Sheets that stays up to date\n\nGet only the remote jobs **your readers can apply for**, by the country they live in. New jobs are added every morning, and jobs the company took down are marked as closed.\n\n### How it works\n1. *Fill the sheet once* loads the jobs that are open now, and notes them.\n2. *Every morning* asks for what changed since: new jobs and closed jobs.\n3. New jobs become rows. Closed jobs keep their row, with status `closed` and the date.\n\n### Setup (about 10 minutes)\n1. Create a sheet with a tab `Jobs` and this first row:\n`key, status, title, company, location, work_from, countries, salary, posted_on, url, closed_on`\n2. Open *Your search and sheet*: paste your sheet's address, and change the job titles and the country.\n3. The three *Get / Remember* nodes: add a **Header Auth** credential with the name `Authorization` and the value `Bearer YOUR_APIFY_TOKEN` (Apify Console > Settings > API & Integrations).\n4. Connect Google Sheets in the last two nodes.\n5. Run *Fill the sheet once*, check the sheet, then activate the workflow.\n\n### What it costs\n$0.002 per new job (Apify's free plan has $5 a month, about 2,500 jobs). Days without news, and closed jobs, are free. `maxCostUsd` caps every run.\n\n*Disclosure: we made the Apify Actor used here, [Remote Jobs](https://apify.com/lumen-actors/remote-jobs).*",
+        "width": 500,
+        "height": 760,
+        "color": 4
+      },
+      "name": "Read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -80
+      ],
+      "id": "00000000-0000-4000-8000-000000000013"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Your search\nJob titles, the country your readers live in, the sheet. Change `memoryName` when you copy this workflow for another search.",
+        "width": 440,
+        "height": 340,
+        "color": 7
+      },
+      "name": "Settings note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        20
+      ],
+      "id": "00000000-0000-4000-8000-000000000014"
+    },
+    {
+      "parameters": {
+        "content": "## 2. Get the jobs\nTop: once, everything that is open. Bottom: every day, only what changed.\n\nIf this step fails, nothing is lost: the next run brings the same news. Make `maxResults` larger than the number of open jobs you want: jobs the first fill leaves out do not come later.",
+        "width": 700,
+        "height": 620,
+        "color": 7
+      },
+      "name": "Fetch note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        680,
+        -100
+      ],
+      "id": "00000000-0000-4000-8000-000000000015"
+    },
+    {
+      "parameters": {
+        "content": "## 3. Update the sheet\nRows are matched by `key`, so running it twice adds nothing twice. You can add your own columns to the right; they are left alone.\n\nIf Google Sheets fails three times, open the execution and choose *Retry*: each new job is delivered once, so the next day does not bring it again.",
+        "width": 720,
+        "height": 480,
+        "color": 7
+      },
+      "name": "Write note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1420,
+        20
+      ],
+      "id": "00000000-0000-4000-8000-000000000016"
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Your search and sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fill the sheet once": {
+      "main": [
+        [
+          {
+            "node": "Your search and sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Your search and sheet": {
+      "main": [
+        [
+          {
+            "node": "First fill or daily run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First fill or daily run?": {
+      "main": [
+        [
+          {
+            "node": "Get all open jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get new and closed jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get all open jobs": {
+      "main": [
+        [
+          {
+            "node": "Remember what is open (free)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember what is open (free)": {
+      "main": [
+        [
+          {
+            "node": "Back to the jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Back to the jobs": {
+      "main": [
+        [
+          {
+            "node": "Make sheet rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get new and closed jobs": {
+      "main": [
+        [
+          {
+            "node": "Make sheet rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make sheet rows": {
+      "main": [
+        [
+          {
+            "node": "New or closed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New or closed?": {
+      "main": [
+        [
+          {
+            "node": "Add new jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark closed jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
